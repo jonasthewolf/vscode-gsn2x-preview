@@ -12,9 +12,11 @@ import { parseCommandLineArguments } from './commandLineArguments';
 import { publishDiagnostics } from './diagnosticsRenderer';
 
 let svgPreviewPanel: vscode.WebviewPanel | undefined;
+let gsn2xExecutable: string | undefined;
 let tempDir: string | undefined;
 let wordWrap: number | undefined;
 let lastSvgContent: string | undefined;
+let lastRenderSucceeded = false;
 let previewHistory: string[] = [];
 let historyIndex = -1;
 let currentSvgPath: string | undefined;
@@ -41,6 +43,7 @@ export async function activate(context: vscode.ExtensionContext) {
   // case commands will show a clear error when invoked.
   const resolvedPath = await resolveGsn2xExecutable(context, channel);
   const path_gsn2x = resolvedPath ?? (process.platform === 'win32' ? 'gsn2x.exe' : 'gsn2x');
+  gsn2xExecutable = path_gsn2x;
 
   if (!resolvedPath) {
     vscode.window.showWarningMessage(
@@ -62,18 +65,23 @@ export async function activate(context: vscode.ExtensionContext) {
   context.subscriptions.push(diagnostics);
 
   context.subscriptions.push(
-    vscode.workspace.onDidCloseTextDocument(doc => diagnostics.delete(doc.uri))
+    vscode.workspace.onDidCloseTextDocument((doc) => diagnostics.delete(doc.uri))
   );
 
   const renderYaml = async (filePath: string, addToHistory = false) => {
     try {
       const result = await run_gsn2x(path_gsn2x, tempDir!, filePath);
+      lastRenderSucceeded = result.success;
       showSvgPreview(result.svgContent, result.svgPath, addToHistory, filePath);
     } catch (error) {
+      lastRenderSucceeded = false;
       console.error(error);
       if (error instanceof SyntaxError) {
-        vscode.window.showErrorMessage(`Invalid additional command-line parameters: ${error.message}`);
+        vscode.window.showErrorMessage(
+          `Invalid additional command-line parameters: ${error.message}`
+        );
       }
+      svgPreviewPanel?.webview.postMessage({ command: 'setExportEnabled', enabled: false });
     }
   };
 
@@ -157,19 +165,22 @@ export async function activate(context: vscode.ExtensionContext) {
 interface SvgResult {
   svgContent: string;
   svgPath: string;
+  success: boolean;
+  errorMessage?: string;
 }
 
 async function run_gsn2x(
   command: string,
   outputPath: string,
-  yamlFilePath: string
+  yamlFilePath: string,
+  copyRoot?: string
 ): Promise<SvgResult> {
   const document = await vscode.workspace.openTextDocument(yamlFilePath);
   // Execute the configured command-line tool
-  return new Promise<SvgResult>((resolve) => {
+  return new Promise<SvgResult>((resolve, reject) => {
     const config = vscode.workspace.getConfiguration('gsn2xPreview');
     const additionalParams = config.get<string>('additionalCommandLineParameters', '');
-    const workspaceFolder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+    const workspaceFolder = copyRoot ?? vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
     const { copiedEntryPath, copiedToOriginal } = copyYamlDependenciesRecursively(
       yamlFilePath,
       outputPath,
@@ -210,9 +221,17 @@ async function run_gsn2x(
                             </body>
                         </html>`,
             svgPath: svgOutputPath,
+            success: false,
+            errorMessage: stderr || error.message,
           });
         } else {
-          const svgContent = fs.readFileSync(svgOutputPath, 'utf8');
+          let svgContent: string;
+          try {
+            svgContent = fs.readFileSync(svgOutputPath, 'utf8');
+          } catch (readError) {
+            reject(readError);
+            return;
+          }
           for (const [copiedYaml, originalYaml] of copiedToOriginal) {
             const dir = path.dirname(copiedYaml);
             const baseName = path.basename(copiedYaml, path.extname(copiedYaml));
@@ -229,7 +248,7 @@ async function run_gsn2x(
           if (!fs.existsSync(completePath)) completePath = undefined;
           architecturePath = path.join(outputPath, 'architecture.svg');
           if (!fs.existsSync(architecturePath)) architecturePath = undefined;
-          resolve({ svgContent, svgPath: svgOutputPath });
+          resolve({ svgContent, svgPath: svgOutputPath, success: true });
         }
       }
     );
@@ -325,6 +344,9 @@ function generateHtmlFromSvg(
                             top: 0;
                             left: 0;
                             right: 0;
+                            display: flex;
+                            align-items: center;
+                            justify-content: space-between;
                             background-color: ${isDark ? '#1e1e1e' : 'white'};
                             color: ${isDark ? 'white' : 'black'};
                             padding: 5px 10px;
@@ -332,6 +354,18 @@ function generateHtmlFromSvg(
                             font-size: 12px;
                             border-bottom: 1px solid ${isDark ? '#3e3e42' : '#cccccc'};
                             z-index: 1001;
+                        }
+                        .file-path-bar button {
+                            background: ${isDark ? '#0e639c' : '#007acc'};
+                            color: white;
+                            border: none;
+                            padding: 5px 10px;
+                            border-radius: 3px;
+                            cursor: pointer;
+                        }
+                        .file-path-bar button:disabled {
+                            opacity: 0.5;
+                            cursor: not-allowed;
                         }
                         .file-path {
                             font-weight: 600;
@@ -366,6 +400,7 @@ function generateHtmlFromSvg(
                 <body>
                     <div class="file-path-bar">
                         <span class="file-path">${yamlPath ? vscode.workspace.asRelativePath(yamlPath) : 'Unknown'}</span>
+                        <button id="export-svg" ${yamlPath && lastRenderSucceeded ? '' : 'disabled'}>Export SVG</button>
                     </div>
                     <div class="zoom-controls">
                         <button id="nav-back" ${backEnabled ? '' : 'disabled'}>&larr;</button>
@@ -398,6 +433,7 @@ function generateHtmlFromSvg(
                             const zoomInButton = document.getElementById('zoom-in');
                             const zoomOutButton = document.getElementById('zoom-out');
                             const resetButton = document.getElementById('zoom-reset');
+                            const exportButton = document.querySelector('#export-svg');
 
                             function updateZoom() {
                                 if (svgContainer) {
@@ -445,6 +481,12 @@ function generateHtmlFromSvg(
                             }
                             if (resetButton) {
                                 resetButton.addEventListener('click', resetZoom);
+                            }
+                            if (exportButton) {
+                                exportButton.addEventListener('click', () => {
+                                    exportButton.disabled = true;
+                                    vscode.postMessage({ command: 'exportSvg' });
+                                });
                             }
 
                             document.addEventListener('wheel', function(e) {
@@ -495,6 +537,9 @@ function generateHtmlFromSvg(
                                 const message = event.data;
                                 if (message.command === 'enableLinks') {
                                     document.querySelectorAll('a').forEach(a => a.style.pointerEvents = 'auto');
+                                }
+                                if (message.command === 'setExportEnabled' && exportButton) {
+                                    exportButton.disabled = !message.enabled;
                                 }
                             });
 
@@ -590,6 +635,36 @@ function showSvgPreview(
       }
 
       switch (message.command) {
+        case 'exportSvg': {
+          const yamlPath = currentYamlPath;
+          if (!yamlPath || !gsn2xExecutable) {
+            break;
+          }
+          const outputPath = path.dirname(yamlPath);
+          let exportSucceeded = false;
+          try {
+            const result = await run_gsn2x(gsn2xExecutable, outputPath, yamlPath, outputPath);
+            exportSucceeded = result.success;
+            lastRenderSucceeded = result.success;
+            if (result.success) {
+              vscode.window.showInformationMessage(`Exported SVG to ${result.svgPath}`);
+            } else {
+              vscode.window.showErrorMessage(`Failed to export SVG: ${result.errorMessage}`);
+            }
+          } catch (error) {
+            lastRenderSucceeded = false;
+            console.error(error);
+            vscode.window.showErrorMessage(
+              `Failed to export SVG: ${error instanceof Error ? error.message : String(error)}`
+            );
+          } finally {
+            svgPreviewPanel?.webview.postMessage({
+              command: 'setExportEnabled',
+              enabled: exportSucceeded,
+            });
+          }
+          break;
+        }
         case 'navigateLink': {
           await handleSvgLink(message.href);
           if (svgPreviewPanel) {

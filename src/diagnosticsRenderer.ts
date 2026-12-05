@@ -1,20 +1,29 @@
-
 import * as vscode from 'vscode';
 
-export function publishDiagnostics(doc: vscode.TextDocument, diagnostics: vscode.DiagnosticCollection, output: string) {
-  const DIAG_RE = /^(?<severity>Warning|Error): \((?<module>.+?)\) (?<code>\([CV]\d\d\)|[CV]\d\d): (?<msg>.+?)\s*$/;
+export function publishDiagnostics(
+  doc: vscode.TextDocument,
+  diagnostics: vscode.DiagnosticCollection,
+  output: string
+) {
+  const DIAG_RE =
+    /^(?<severity>Warning|Error): \((?<module>.+?)\) (?<code>\([CV]\d\d\)|[CV]\d\d): (?<msg>.+?)\s*$/;
   const byFile = new Map<string, vscode.Diagnostic[]>();
 
   for (const line of output.split(/\r?\n/)) {
     const m = DIAG_RE.exec(line);
-    if (!m) { continue; }
+    if (!m) {
+      continue;
+    }
 
     const groups = m.groups;
-    if (!groups) { continue; }
+    if (!groups) {
+      continue;
+    }
 
-    const severity = groups.severity === 'Error'
-      ? vscode.DiagnosticSeverity.Error
-      : vscode.DiagnosticSeverity.Warning;
+    const severity =
+      groups.severity === 'Error'
+        ? vscode.DiagnosticSeverity.Error
+        : vscode.DiagnosticSeverity.Warning;
     const element = /\bElement\s+(\S+)/i.exec(groups.msg)?.[1];
     const range = locate(doc, element ?? groups.module);
     const d = new vscode.Diagnostic(range, groups.msg, severity);

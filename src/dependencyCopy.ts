@@ -29,7 +29,9 @@ export function copyYamlDependenciesRecursively(
     const normalizedRelative = normalizeRelativePath(relative);
     const destinationPath = path.join(outputPath, normalizedRelative);
     fs.mkdirSync(path.dirname(destinationPath), { recursive: true });
-    fs.copyFileSync(currentPath, destinationPath);
+    if (path.resolve(currentPath) !== path.resolve(destinationPath)) {
+      fs.copyFileSync(currentPath, destinationPath);
+    }
     copiedToOriginal.set(destinationPath, currentPath);
 
     const uses = getUsesFromYamlFile(currentPath);
