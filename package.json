@@ -83,9 +83,14 @@
     "@types/vscode": "^1.116.0",
     "eslint": "^10.13.0",
     "eslint-config-prettier": "^10.1.8",
-    "license-checker-rseidelsohn": "^5.0.1",
+    "license-checker-rseidelsohn": "^4.4.2",
     "prettier": "^3.0.0",
     "typescript": "^5.4.3",
     "typescript-eslint": "^8.72.1"
+  },
+  "overrides": {
+    "read-package-json": {
+      "glob": "^14.0.6"
+    }
   }
 }
