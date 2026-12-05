@@ -20,11 +20,11 @@ A VS Code extension that provides live preview of GSN (Goal Structuring Notation
 
 ## Requirements
 
-- **VS Code**: Version 1.87.0 or higher
+- **VS Code**: Version 1.116.0 or higher
 
 ### Installing gsn2x
 
-If you don't have gsn2x installed, this extension will get you the latest version.
+If `gsn2x` is not installed or available on your `PATH`, the extension can download it for you.
 
 Download the appropriate version for your platform from the [gsn2x releases](https://github.com/gsn2x/gsn2x/releases).
 
@@ -32,16 +32,19 @@ Download the appropriate version for your platform from the [gsn2x releases](htt
 
 This extension contributes the following settings:
 
-- `gsn2xPreview.gsn2xPath`: Path to the `gsn2x` executable (default: "gsn2x")
-- `gsn2xPreview.wordWrap`: Word wrap width for diagram text (default: 15)
+- `gsn2xPreview.gsn2xPath`: Path to the `gsn2x` executable (default: `gsn2x`). Set a full path if the executable is not on your `PATH`.
+- `gsn2xPreview.wordWrap`: Maximum width for diagram text, in characters (default: `15`).
+- `gsn2xPreview.additionalCommandLineParameters`: Extra arguments passed to `gsn2x` (default: empty). Separate arguments with spaces and quote values containing spaces.
+- `gsn2xPreview.useNightlyBuilds`: Use the latest nightly build instead of the stable release when downloading or checking for updates (default: `false`).
 
 ## Usage
 
 1. Open a GSN YAML file in VS Code
-2. Use Command Palette (`Ctrl+Shift+P`) and select "Preview file using gsn2x"
+2. Use the Command Palette (`Ctrl+Shift+P`) and select **gsn2x: Preview file**
 3. The diagram will be generated and displayed in a side panel
 4. Click on elements to navigate to linked diagrams
-5. Use the buttons at the bottom to view statistics, evidence, or additional diagram views
+5. Use **Export SVG** at the top right of the preview, or the preview title-bar command, to save the generated SVG next to the input YAML file
+6. Use the buttons at the bottom to view statistics, evidence, or additional diagram views
 
 ### Keyboard Shortcuts
 
@@ -50,11 +53,27 @@ This extension contributes the following settings:
 - `Ctrl+-`: Zoom out
 - `Ctrl+0`: Reset zoom
 
-## Release Notes
+## Revision History
+
+### 0.3.0
+
+- Export SVG files next to their source YAML files from the preview or its title bar.
+- Pass additional command-line parameters to `gsn2x`.
+- Show `gsn2x` diagnostics in the editor and provide quick fixes.
+- Update dependencies and address security vulnerabilities.
+
+### 0.2.3
+
+- Fix previewing YAML files in workspace subdirectories.
+- Update dependencies and security fixes.
+
+### 0.2.2
+
+- Security and dependency updates.
 
 ### 0.2.1
 
-- Fix of README.md
+- Update the README.
 
 ### 0.2.0
 
