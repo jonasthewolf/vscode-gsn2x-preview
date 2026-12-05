@@ -71,17 +71,16 @@ export async function activate(context: vscode.ExtensionContext) {
   const renderYaml = async (filePath: string, addToHistory = false) => {
     try {
       const result = await run_gsn2x(path_gsn2x, tempDir!, filePath);
-      lastRenderSucceeded = result.success;
+      updateExportAvailability(result.success);
       showSvgPreview(result.svgContent, result.svgPath, addToHistory, filePath);
     } catch (error) {
-      lastRenderSucceeded = false;
+      updateExportAvailability(false);
       console.error(error);
       if (error instanceof SyntaxError) {
         vscode.window.showErrorMessage(
           `Invalid additional command-line parameters: ${error.message}`
         );
       }
-      svgPreviewPanel?.webview.postMessage({ command: 'setExportEnabled', enabled: false });
     }
   };
 
@@ -121,6 +120,10 @@ export async function activate(context: vscode.ExtensionContext) {
     vscode.commands.registerCommand('gsn2xPreview.open', async () => {
       await renderYamlEditor(vscode.window.activeTextEditor);
     })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('gsn2xPreview.exportSvg', exportCurrentSvg)
   );
 
   context.subscriptions.push(
@@ -258,6 +261,41 @@ async function run_gsn2x(
       console.error(data.toString());
     });
   });
+}
+
+function updateExportAvailability(enabled: boolean): void {
+  lastRenderSucceeded = enabled;
+  void vscode.commands.executeCommand('setContext', 'gsn2xPreview.exportEnabled', enabled);
+  svgPreviewPanel?.webview.postMessage({ command: 'setExportEnabled', enabled });
+}
+
+async function exportCurrentSvg(): Promise<void> {
+  const yamlPath = currentYamlPath;
+  if (!svgPreviewPanel || !yamlPath || !gsn2xExecutable) {
+    vscode.window.showWarningMessage('Open a GSN Preview before exporting an SVG.');
+    return;
+  }
+
+  const outputPath = path.dirname(yamlPath);
+  let exportSucceeded = false;
+  updateExportAvailability(false);
+
+  try {
+    const result = await run_gsn2x(gsn2xExecutable, outputPath, yamlPath, outputPath);
+    exportSucceeded = result.success;
+    if (result.success) {
+      vscode.window.showInformationMessage(`Exported SVG to ${result.svgPath}`);
+    } else {
+      vscode.window.showErrorMessage(`Failed to export SVG: ${result.errorMessage}`);
+    }
+  } catch (error) {
+    console.error(error);
+    vscode.window.showErrorMessage(
+      `Failed to export SVG: ${error instanceof Error ? error.message : String(error)}`
+    );
+  } finally {
+    updateExportAvailability(exportSucceeded);
+  }
 }
 
 function generateHtmlFromSvg(
@@ -636,33 +674,7 @@ function showSvgPreview(
 
       switch (message.command) {
         case 'exportSvg': {
-          const yamlPath = currentYamlPath;
-          if (!yamlPath || !gsn2xExecutable) {
-            break;
-          }
-          const outputPath = path.dirname(yamlPath);
-          let exportSucceeded = false;
-          try {
-            const result = await run_gsn2x(gsn2xExecutable, outputPath, yamlPath, outputPath);
-            exportSucceeded = result.success;
-            lastRenderSucceeded = result.success;
-            if (result.success) {
-              vscode.window.showInformationMessage(`Exported SVG to ${result.svgPath}`);
-            } else {
-              vscode.window.showErrorMessage(`Failed to export SVG: ${result.errorMessage}`);
-            }
-          } catch (error) {
-            lastRenderSucceeded = false;
-            console.error(error);
-            vscode.window.showErrorMessage(
-              `Failed to export SVG: ${error instanceof Error ? error.message : String(error)}`
-            );
-          } finally {
-            svgPreviewPanel?.webview.postMessage({
-              command: 'setExportEnabled',
-              enabled: exportSucceeded,
-            });
-          }
+          await exportCurrentSvg();
           break;
         }
         case 'navigateLink': {

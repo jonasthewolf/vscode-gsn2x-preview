@@ -21,8 +21,22 @@
       {
         "command": "gsn2xPreview.open",
         "title": "gsn2x: Preview file"
+      },
+      {
+        "command": "gsn2xPreview.exportSvg",
+        "title": "gsn2x: Export SVG",
+        "icon": "$(export)"
       }
     ],
+    "menus": {
+      "webview/title": [
+        {
+          "command": "gsn2xPreview.exportSvg",
+          "when": "webviewId == gsnPreview && gsn2xPreview.exportEnabled",
+          "group": "navigation"
+        }
+      ]
+    },
     "configuration": {
       "title": "GSN Preview",
       "properties": {
