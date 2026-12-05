@@ -20,7 +20,7 @@
     "commands": [
       {
         "command": "gsn2xPreview.open",
-        "title": "Preview GSN File"
+        "title": "gsn2x: Preview file"
       }
     ],
     "configuration": {
@@ -35,6 +35,11 @@
           "type": "integer",
           "default": 15,
           "description": "Maximum width for text wrapping in diagrams (characters)"
+        },
+        "gsn2xPreview.additionalCommandLineParameters": {
+          "type": "string",
+          "default": "",
+          "description": "Additional parameters for gsn2x. Separate arguments with spaces and quote values containing spaces."
         },
         "gsn2xPreview.useNightlyBuilds": {
           "type": "boolean",

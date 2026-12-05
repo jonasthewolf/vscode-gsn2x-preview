@@ -8,6 +8,8 @@ import * as cp from 'child_process';
 import { copyYamlDependenciesRecursively } from './dependencyCopy';
 import { generateMarkdownHtml } from './markdownRenderer';
 import { resolveGsn2xExecutable, scheduleUpdateCheck, ReleaseChannel } from './gsn2xDownloader';
+import { parseCommandLineArguments } from './commandLineArguments';
+import { publishDiagnostics } from './diagnosticsRenderer';
 
 let svgPreviewPanel: vscode.WebviewPanel | undefined;
 let tempDir: string | undefined;
@@ -23,6 +25,7 @@ let evidencePath: string | undefined;
 let completePath: string | undefined;
 let architecturePath: string | undefined;
 let extensionUri: vscode.Uri | undefined;
+let diagnostics: vscode.DiagnosticCollection;
 
 export async function activate(context: vscode.ExtensionContext) {
   extensionUri = context.extensionUri;
@@ -54,21 +57,23 @@ export async function activate(context: vscode.ExtensionContext) {
 
   const isYamlFile = (filePath: string) => /\.(ya?ml)$/i.test(filePath);
 
-  /**
-   * Re-renders the preview for the given YAML file path without resetting
-   * navigation history. Used by both the file-system watcher and the
-   * on-save listener so that both code paths stay in sync.
-   */
-  const rerenderYaml = async (filePath: string) => {
-    if (!svgPreviewPanel) {
-      // No panel open – nothing to update.
-      return;
-    }
+  // Add diagnostics
+  diagnostics = vscode.languages.createDiagnosticCollection('gsn2x');
+  context.subscriptions.push(diagnostics);
+
+  context.subscriptions.push(
+    vscode.workspace.onDidCloseTextDocument(doc => diagnostics.delete(doc.uri))
+  );
+
+  const renderYaml = async (filePath: string, addToHistory = false) => {
     try {
       const result = await run_gsn2x(path_gsn2x, tempDir!, filePath);
-      showSvgPreview(result.svgContent, result.svgPath, false, filePath);
+      showSvgPreview(result.svgContent, result.svgPath, addToHistory, filePath);
     } catch (error) {
       console.error(error);
+      if (error instanceof SyntaxError) {
+        vscode.window.showErrorMessage(`Invalid additional command-line parameters: ${error.message}`);
+      }
     }
   };
 
@@ -79,7 +84,7 @@ export async function activate(context: vscode.ExtensionContext) {
       // Only react to external disk changes (i.e. not triggered by VS Code
       // saves, which are handled by onDidSaveTextDocument below).
       if (e.fsPath === filePath) {
-        await rerenderYaml(filePath);
+        await renderYaml(filePath);
       }
     });
     context.subscriptions.push(yamlWatcher);
@@ -97,16 +102,11 @@ export async function activate(context: vscode.ExtensionContext) {
 
     watchYamlFile(filePath);
 
-    try {
-      if (filePath !== currentSvgPath) {
-        previewHistory = [];
-        historyIndex = -1;
-      }
-      const result = await run_gsn2x(path_gsn2x, tempDir!, filePath);
-      showSvgPreview(result.svgContent, result.svgPath, true, filePath);
-    } catch (error) {
-      console.error(error);
+    if (filePath !== currentYamlPath) {
+      previewHistory = [];
+      historyIndex = -1;
     }
+    await renderYaml(filePath, true);
   };
 
   context.subscriptions.push(
@@ -128,7 +128,7 @@ export async function activate(context: vscode.ExtensionContext) {
     vscode.workspace.onDidSaveTextDocument(async (document) => {
       const filePath = document.uri.fsPath;
       if (isYamlFile(filePath) && filePath === currentYamlPath) {
-        await rerenderYaml(filePath);
+        await renderYaml(filePath);
       }
     })
   );
@@ -164,8 +164,11 @@ async function run_gsn2x(
   outputPath: string,
   yamlFilePath: string
 ): Promise<SvgResult> {
+  const document = await vscode.workspace.openTextDocument(yamlFilePath);
   // Execute the configured command-line tool
   return new Promise<SvgResult>((resolve) => {
+    const config = vscode.workspace.getConfiguration('gsn2xPreview');
+    const additionalParams = config.get<string>('additionalCommandLineParameters', '');
     const workspaceFolder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
     const { copiedEntryPath, copiedToOriginal } = copyYamlDependenciesRecursively(
       yamlFilePath,
@@ -181,7 +184,7 @@ async function run_gsn2x(
       `-o=${outputPath}`,
       '--statistics=statistics.md',
       '--evidence=evidence.md',
-    ];
+    ].concat(parseCommandLineArguments(additionalParams));
     if (wordWrap) {
       args.push('-w=' + wordWrap.toString());
     }
@@ -190,6 +193,7 @@ async function run_gsn2x(
       args,
       { cwd: outputPath },
       (error, stdout, stderr) => {
+        publishDiagnostics(document, diagnostics, stderr);
         if (error) {
           resolve({
             svgContent: `<html>
